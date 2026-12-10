@@ -1,4 +1,5 @@
 const responsiveCoverImages = new Set([
+  '/blog-covers/metrics-ontologies-business-rules.png',
   '/blog-covers/data-contracts-publication-boundary.png',
   '/blog-covers/data-quality-for-the-consumer.png',
   '/blog-covers/reporting-vs-decision-ai-ready.png',

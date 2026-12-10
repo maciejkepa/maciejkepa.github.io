@@ -1,0 +1,129 @@
+---
+title: "Metrics, ontologies and business rules: where each belongs"
+seoTitle: "Metrics, Ontologies and Business Rules for AI Agents"
+description: "A factory raises its quality review threshold from 5% to 7%. The waste metric stays the same. How does an AI agent find out whether a shift qualifies under the new rule?"
+date: "2026-12-09"
+updated: "2026-12-10"
+tags: ["data-architecture", "data-engineering", "data-platform", "ai-architecture"]
+type: article
+valueType: Architectural guide
+featured: false
+draft: false
+coverImage: "/blog-covers/metrics-ontologies-business-rules.png"
+coverAlt: "The case service receives a 6% waste rate for line L3 at Plant A. The current rule opens a review above 7%."
+faqs:
+  - question: "Where should a business rule used by an AI agent live?"
+    answer: "The business team approves the rule and schedules when it takes effect. Approval saves a version that the service responsible for the action can enforce. The agent asks that service whether a request qualifies and gets the decision and policy version back."
+  - question: "How is a metric different from a decision threshold?"
+    answer: "A metric defines how to calculate a value. A decision threshold specifies what that value means for a particular action. Quality can raise the threshold for opening a case while Production keeps calculating the same waste rate."
+  - question: "Can an ontology contain business rules?"
+    answer: "Yes. A rule attached to a production line can help an application explain the review policy. Whether anything evaluates that rule depends on the implementation. For a case to open, an authorized service has to check the request and record the action."
+  - question: "How can an agent explain an old decision after the policy changes?"
+    answer: "Read the decision recorded for the request, including a refusal that never became a case. The request time, line and shift, approved metric revision and policy version explain why the service accepted or declined it."
+---
+
+Imagine a plant manager looking at Monday's waste report. Line L3 finished the morning shift at 6%. He asks the data agent whether he should open a quality review. It says yes. When he asks it to open the case, the system turns him down.
+
+On Friday, another shift on that line also finished at 6% and a review went through. Both reports are right. What changed over the weekend was the threshold for opening a review. Quality raised it from 5% to 7%, effective Monday. The agent got the right number and the right line. Its instructions told it to recommend a review above 5%.
+
+At this fictional plant, the software that opens quality cases already uses the new threshold. The manager gets two answers because the agent uses its own copy of the rule for advice. When it tries to open a case on his behalf, the case service checks the current policy.
+
+<figure class="article-figure article-cover-figure">
+  <img src="/blog-covers/metrics-ontologies-business-rules-1600.webp" srcset="/blog-covers/metrics-ontologies-business-rules-800.webp 800w, /blog-covers/metrics-ontologies-business-rules-1600.webp 1600w" sizes="(min-width: 64rem) 52rem, 100vw" width="1600" height="1000" loading="eager" decoding="async" alt="The case service receives a 6% waste rate for line L3 at Plant A. The current rule opens a review above 7%." />
+  <figcaption>On Monday the case service reads the approved 6% for Plant A line L3. Quality new threshold is 7%, so this shift does not qualify.</figcaption>
+</figure>
+
+## What did the 6% tell the manager?
+
+For each shift, Production divides the mass recorded as waste by the mass of material fed into the line. The report asks for that measure for Plant A, line L3 and the morning shift. Put another plant into the calculation and you might get a perfectly good percentage for a different question. There is a solution to that. A [semantic layer gives the report and the agent a common definition of the measure](/blog/semantic-layers-ai-agents/). In Power BI, for example, a [measure is evaluated in the context of the selections made for the query](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-measures). Which line and shift the agent selects matters as much as which measure it requests.
+
+Now suppose both Plant A and Plant B label a line “L3”. The manager knows which one he means because he opened the report for Plant A. The agent can use that selection if the application passes it along. If we start a fresh conversation, all it might have is the label. We have a solution as well - an [ontology that describes the plant and its production lines](/blog/ontologies-ai-business-context/) and lets the application resolve the label within a plant and pass the corresponding line identifier to the case service. As usual a proper design requires the agent to ask for clarification. If two lines fit the request, asking back which plant the manager means is cheaper than sending a quality engineer to the wrong one.
+
+The metric tells the manager how much of the shift's input went to waste. The ontology identifies and describes which physical line that percentage belongs to. We have one more puzzle piece missing. To find out whether 6% warrants a review, he needs the business rule that Quality approved.
+
+## Put the effective date next to the threshold
+
+Quality’s instruction for Monday allows a new review when the approved waste rate for a line and shift is **greater than 7%**. At exactly 7%, the shift doesn't qualify. The previous version used the same comparison with 5%. Quality needs to record the threshold, the comparison and the time the change takes effect in each version of the policy. A spreadsheet with just the latest percentage would leave the Friday case hard to explain.
+
+Suppose a supervisor finishes work on Friday and comes back on Monday to file the paperwork. Which date counts? The shift took place on Friday, the report may have been published on Saturday, and the request arrives on Monday. All three dates are plausible. Now if we put AI agent to writing the comparison, there is no way to choose among them from the two percentages alone.
+
+At our fictional plant, Quality bases the choice on **when the case service receives the request**. Version 2 takes effect at midnight on Monday in the plant's local time. Friday's request at 6% qualified under version 1. Suppose the supervisor files on Monday for a different Friday shift that also recorded 6%. Version 2 applies to that request. The case already opened on Friday keeps its original decision.
+
+<figure class="article-figure article-figure--wide">
+  <img src="/blog-inline/quality-review-policy-change.webp" width="1600" height="800" loading="lazy" decoding="async" alt="Friday and Monday both show 6% waste. Friday's rate exceeds the 5% threshold in version 1. Monday's falls below the 7% threshold in version 2." />
+  <figcaption>Friday and Monday are the days the requests arrived. Both shifts recorded 6%, but only Friday request qualified under the rule in force that day.</figcaption>
+</figure>
+
+## Who defines the metric, maps the line and enforces the business rule?
+
+Changing 5 to 7 in the agent's instructions would technically fix Monday's conversation. But who will remember to edit that prompt the next time Quality changes the threshold? Relying on our memory is never a good strategy.
+
+Suppose the Quality lead approves the change on Friday. The team that maintains the case service gives him a form for that approval. He enters 7%, selects Monday at midnight in the plant's time zone and clicks *Approve*. That click records who approved the change and saves the new version and its effective date where the case service reads them. The service keeps using the 5% threshold over the weekend. If the save fails, the form tells him the new threshold hasn't been scheduled. Publishing the rule is part of approving it, so there is no need for a follow-up ticket for someone to remember on Monday.
+
+The case team owns what happens next. For each new request, its service picks the approved version in force at that moment. The agent developer removes the 5% instruction and has the agent ask the service whether the shift qualifies. The report developer uses that same check for the “review required” badge. On Monday morning both pick up the 7% threshold, even if neither developer was in Friday's meeting.
+
+I have described a similar distinction in [work on overdue invoices](/blog/reporting-vs-decision-ai-ready/). The balance and the due date were enough to identify a late invoice. Deciding whether someone should call the customer took more information.
+
+| Definition | Who maintains it? | Where is it used? | How can the team check it? |
+| --- | --- | --- | --- |
+| Waste rate for a line and shift | Production agrees the calculation. The analytics team maintains the measure. | The report and the case service read the approved shift result. | Does selecting Plant A and L3 return the approved revision for that shift? |
+| Which physical line “L3” refers to | The plant's equipment owner maintains the identifiers and their mappings. | The application resolves the line within its plant before requesting a review. | Give two plants a line labelled L3. Does the application ask which plant when the request only says L3? |
+| When a quality review can open | The Quality lead approves and schedules threshold changes. The case team maintains the approval form and the rule check. | The agent, report badge and manager's form use the case service's assessment. The service checks again when opening a case. | Submit 6% on either side of the change, then exactly 7% under the new rule. Which requests qualify? |
+
+These responsibilities can fit in one application. A small plant might have one engineer maintaining all three. I care more about whether the Quality lead can change a procedure without asking someone to redefine a production KPI.
+
+## What should the agent get back?
+
+On Monday the agent passes the selected plant, line and shift to the case service on the manager's behalf. The service checks that he may see the assessment, reads the approved rate and selects the policy in force at the time of the request. It returns a decision the agent can explain in one sentence. L3 recorded 6% waste on Monday morning, and version 2 requires more than 7% to qualify. The manager gets the reason while he is asking for advice, before he tries to open a case.
+
+Suppose someone corrects a weighing on Wednesday and Production approves a revised rate of 8% for Monday's shift. The manager has a fair question now. Why did the system turn him down when the report clearly shows a value above 7%? The case service can explain the refusal if it kept the approved reading's revision, the comparison result, the policy version and the time it made the decision. An engineer can then retrieve the 6% the service used on Monday and trace the 8% to Wednesday's correction.
+
+<figure class="article-figure">
+  <img src="/blog-inline/quality-review-case-service.webp" width="1200" height="900" loading="lazy" decoding="async" alt="The manager's form and the data agent consult the same case service. It checks access, reads the approved rate and applies the active policy before returning a decision." />
+  <figcaption>The manager can check eligibility through the form or ask the agent to check on his behalf. Both get the decision and policy version from the case service.</figcaption>
+</figure>
+
+Sometimes there is no percentage to compare. The shift might have zero input mass, making the ratio undefined. Or a weighing might be awaiting approval. Tell the manager which input is missing or unusable, if his access allows it. “Below threshold” would imply the service evaluated a number. The [publication agreement for a factory report](/blog/data-contracts-publication-boundary/) is a good place to find out which results Production considers ready for this use.
+
+Another shift qualifies, but the manager leaves the form open over lunch. By the time he clicks *Open review*, a colleague may have opened one already. The command should check his permission to create a case, read the current evidence and policy again, and enforce a single open review for the plant, line and shift. A uniqueness constraint on open cases, enforced when the service saves the case, covers even two requests arriving together. Checking the list and then inserting in a separate step leaves time for both callers to see an empty list.
+
+The second caller can receive a link to the existing case if they're allowed to see it. Someone without access shouldn't learn about a case through the duplicate warning. Microsoft's [guidance on authorizing agent tools](https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/considerations/agentic-systems) is relevant here because the case service has to know whose authority the tool is using. Reading a shift report and opening an investigation are different permissions.
+
+## Could Quality write the rule in an ontology?
+
+Short answer is yes. An engineer looking up a production line could find a description of its quality review procedure there. Microsoft Fabric IQ, for example, lets teams [attach business rules written in natural language to an ontology](https://learn.microsoft.com/en-us/fabric/iq/ontology/how-to-use-rules). The [Fabric IQ ontology model](https://learn.microsoft.com/en-us/fabric/iq/ontology/overview) connects business concepts with their source data. Its business rule text gives a consumer context. Ontology itself doesn't evaluate that text against Monday's shift or open a case.
+
+A link from the production line definition to Quality's versioned policy gives the engineer the procedure, its owner and the effective date. If the interface also displays the threshold, read it from that policy. This saves the Quality lead from having to remember that a second copy of the procedure lives under “Production line” in the catalog.
+
+The agent can use that same link when the manager asks who changed the procedure. If he asks whether this shift qualifies, the agent needs the case service's assessment for L3. If he asks to open the review, the service checks his authority to do that. Only an authorized request to open a qualifying case puts work in a quality engineer’s queue.
+
+## How do you test a change to the review threshold?
+
+Try two requests for different shifts, both with an approved rate of 6%. Submit the first a minute before the new threshold takes effect and the second at the instant it takes effect. Using different shifts matters here. If both requests refer to the same shift, the duplicate check could turn down the second request even if the old threshold were in use. Through both the agent and the form, the first shift should qualify under version 1 and the second should fall below the threshold under version 2. Compare the policy versions on the decisions as well as the answers on screen.
+
+On Monday, open Friday's case and ask the agent why the review went through. If it says the shift must have exceeded 7%, it has read today's procedure and guessed at Friday's result. The decision record gives the manager the answer he needs. The shift recorded 6%, and when the case opened on Friday the threshold was 5%.
+
+## FAQ
+
+### Where should a business rule used by an AI agent live?
+
+The business team approves the rule and schedules when it takes effect. Approval saves a version that the service responsible for the action can enforce. The agent asks that service whether a request qualifies and gets the decision and policy version back.
+
+### How is a metric different from a decision threshold?
+
+A metric defines how to calculate a value. A decision threshold specifies what that value means for a particular action. Quality can raise the threshold for opening a case while Production keeps calculating the same waste rate.
+
+### Can an ontology contain business rules?
+
+Yes. A rule attached to a production line can help an application explain the review policy. Whether anything evaluates that rule depends on the implementation. For a case to open, an authorized service has to check the request and record the action.
+
+### How can an agent explain an old decision after the policy changes?
+
+Read the decision recorded for the request, including a refusal that never became a case. The request time, line and shift, approved metric revision and policy version explain why the service accepted or declined it.
+
+## Further reading
+
+- [Microsoft Learn: Create measures for data analysis in Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-measures)
+- [Microsoft Learn: What is ontology in Microsoft Fabric IQ?](https://learn.microsoft.com/en-us/fabric/iq/ontology/overview)
+- [Microsoft Learn: Business rules in ontology](https://learn.microsoft.com/en-us/fabric/iq/ontology/how-to-use-rules)
+- [Azure Architecture Center: Considerations for agentic systems](https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/considerations/agentic-systems)
